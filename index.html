@@ -3,7 +3,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Daily expense tracker</title>
 <link rel="manifest" href="manifest.json"><link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png"><meta name="theme-color" content="#0b1f4b"><script>self.OFFLINE=1;navigator.serviceWorker?.register("sw.js")</script>
-<meta name="claude:search" content="A personal expense tracker in rupees. A person logs each spend with an amount, category, payment method and note, sets a monthly budget, and sees daily bars, category limits, savings, weekday averages and a six-month comparison. It repeats monthly bills by itself and has one-tap buttons for usual spends. Dark blue header with magenta charts. Also called a budget app, spending diary, money manager or kharcha book.">
+<meta name="claude:search" content="A personal expense tracker in rupees. A person logs each spend with an amount, category, payment method and note, sets a monthly budget, and sees daily bars, category limits, savings, weekday averages and a six-month comparison. A year view charts every month with savings. It repeats monthly bills by itself and has one-tap buttons for usual spends. Dark blue header with magenta charts. Also called a budget app, spending diary, money manager or kharcha book.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700&family=Red+Hat+Text:wght@400;500;700&display=swap">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#070f26);--ink:light-dark(#0b1f4b,#eef2ff);--soft:light-dark(#53618a,#a9b5d9);--line:light-dark(#d5dbea,#2a3a68);--panel:light-dark(#fff,#0f1f47);--fill:light-dark(#eceff7,#1a2c5c);--hot:light-dark(#e0115f,#f0407f);--act:#d00f58}
@@ -27,15 +27,18 @@ header button{background:transparent;border-color:#4a5d92;color:#fff}
 .bud{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;margin-top:12px}
 .track{height:10px;border-radius:5px;background:#2b3f75;margin-top:6px;overflow:hidden}.track i{display:block;height:100%;background:#ff5c93;border-radius:5px;width:0}
 #bform{display:flex;gap:8px;margin-top:10px}#bform input{flex:1;max-width:220px;background:#fff;color:#0b1f4b}#bform .go{background:var(--act);border-color:var(--act)}
+.view{display:flex;margin-bottom:12px;border:1px solid #4a5d92;border-radius:10px;overflow:hidden}.view button{flex:1;border:0;border-radius:0}.view [aria-pressed=true]{background:#fff;color:#0b1f4b;font-weight:700}
+body.yr :is(#pace,#saved,.bud,#track,#bform,main>:not(.y)),body:not(.yr) .y{display:none!important}
 .figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:18px}.figs b{display:block;font:700 clamp(17px,5vw,26px)/1.2 "Red Hat Display",system-ui,sans-serif;overflow-wrap:anywhere}.figs span{font-size:14px;color:#cbd5f2}
 </style>
 <header><div class="w">
+<div class="view" role="group" aria-label="View"><button id="v-m" aria-pressed="true">Month</button><button id="v-y" aria-pressed="false">Year</button></div>
 <div class="nav"><button id="prev" aria-label="Previous month">‹</button><h1 id="month">Expenses</h1><button id="next" aria-label="Next month">›</button></div>
 <p id="total">₹0</p><p id="versus">Loading your expenses…</p><p id="pace" hidden></p><p id="saved" hidden></p>
 <div class="bud"><span id="budgetline"></span><button id="bset" disabled>Set budget</button></div>
 <div class="track" id="track" hidden><i id="bar"></i></div>
 <form id="bform" hidden><input id="bval" inputmode="decimal" autocomplete="off" aria-label="Monthly budget in rupees" placeholder="Monthly budget, ₹"><button class="go">Save</button></form>
-<div class="figs"><div><b id="f1">–</b><span id="f1l">Today</span></div><div><b id="f2">–</b><span>Average a day</span></div><div><b id="f3">–</b><span id="f3l">Highest day</span></div></div>
+<div class="figs"><div><b id="f1">–</b><span id="f1l">Today</span></div><div><b id="f2">–</b><span id="f2l">Average a day</span></div><div><b id="f3">–</b><span id="f3l">Highest day</span></div></div>
 </div></header>
 <style>
 main{display:grid;gap:36px;padding-block:24px 64px}
@@ -51,7 +54,17 @@ fieldset{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:8px}legend{
 .row{display:flex;gap:8px}.row>*{flex:1}
 #msg{padding:12px 14px;border-radius:8px;background:var(--fill)}
 </style>
+<style>
+.y select{max-width:100%}#yplot{height:220px;margin-top:30px}#yplot button{position:relative;padding:0 3px}#yplot i{max-width:44px}#yplot em{position:absolute;left:50%;transform:translateX(-50%);z-index:1;background:var(--bg);line-height:16px;margin-bottom:3px;font-style:normal;font-size:13px;pointer-events:none}
+#yt{width:100%;border-collapse:collapse;margin-top:10px;font-variant-numeric:tabular-nums}#yt th,#yt td{padding:10px 4px;text-align:end;border-bottom:1px solid var(--line)}#yt th:first-child{text-align:start}#yt thead th{font-weight:400;color:var(--soft);font-size:14px}#yt tfoot *{font-weight:700}
+</style>
 <main class="w">
+<section class="wide y"><div class="head"><h2>Spend by month</h2><select id="yf" aria-label="Show in the chart"></select></div>
+<p id="yread" class="soft" aria-live="polite" style="min-height:48px;margin-top:8px"></p>
+<div class="plot" id="yplot" role="group" aria-label="Spend for each month of the year"></div><div class="xs" id="yxs" aria-hidden="true"></div>
+<button id="yopen" class="go" style="margin-top:14px" hidden></button></section>
+<section class="y"><h2 id="ych">Where it went</h2><div class="bars" id="ycat"></div></section>
+<section class="y"><h2>Income and savings</h2><table id="yt"><thead><tr><th>Month</th><th>Spent</th><th>Income</th><th>Saved</th></tr></thead><tbody></tbody><tfoot></tfoot></table></section>
 <form id="add" autocomplete="off">
 <h2 id="addh">Add an expense</h2>
 <p id="msg" role="status" hidden></p>
@@ -136,7 +149,35 @@ const radio=n=>document.querySelector(`input[name=${n}]:checked`).value;
 function say(t){$('msg').textContent=t;$('msg').hidden=!t}
 function toast(t,fn){$('tt').textContent=t;undoFn=fn;$('undo').hidden=!fn;$('toast').hidden=false;clearTimeout(tmr);tmr=setTimeout(()=>$('toast').hidden=true,7000)}
 
+let view='m',ym='',yf='';
+const short=n=>n>=1e7?+(n/1e7).toFixed(1)+'Cr':n>=1e5?+(n/1e5).toFixed(1)+'L':n>=1e4?Math.round(n/1e3)+'k':n>=1e3?+(n/1e3).toFixed(1)+'k':Math.round(n)+'';
+const neg=n=>(n<0?'−':'')+whole(Math.abs(n));
+function year(){
+ const Y=cur.slice(0,4),now=today().slice(0,7),ms=Array.from({length:12},(_,i)=>Y+'-'+p2(i+1)),py=String(Y-1),tot=ms.map(m=>sum(of(m))),T=tot.reduce((a,b)=>a+b,0),got=ms.map(m=>sum(inc(m))),G=got.reduce((a,b)=>a+b,0);
+ const first=ms.findIndex((m,i)=>tot[i]||got[i]),last=Y===now.slice(0,4)?+now.slice(5)-1:11,cnt=first<0?0:Math.max(1,last-first+1),hi=tot.indexOf(Math.max(...tot)),mon=(m,l)=>fmt(m,{month:l||'long'});
+ $('month').textContent=Y;$('next').disabled=Y>=now.slice(0,4);$('total').textContent=inr(T);
+ if(ready){const same=ms.slice(0,last+1).map(m=>py+m.slice(4)),P=same.reduce((t,m)=>t+sum(of(m)),0),df=T-P;$('versus').textContent=!T?'Nothing logged this year yet':!P?'Spent this year':`${inr(Math.abs(df))} ${df>0?'more':'less'} than ${last<11?'January to '+mon(ms[last])+' ':''}${py}`}
+ $('f1').textContent=G?neg(G-T):'–';$('f1l').textContent=G?'Saved':'Saved, add income';$('f2').textContent=cnt?whole(T/cnt):'–';$('f2l').textContent='Average a month';$('f3').textContent=T?whole(tot[hi]):'–';$('f3l').textContent=T?'Highest, '+mon(ms[hi],'short'):'Highest month';
+ const used=new Set(ms.flatMap(m=>of(m).map(e=>e.c))),opt=[['','All spending'],['*','Without fixed costs'],...[...new Set([...cats.filter(c=>!c.x).map(c=>c.k),...used])].map(k=>[k,cn(k)])];if(!opt.some(o=>o[0]===yf))yf='';
+ if(document.activeElement!==$('yf'))$('yf').innerHTML=opt.map(([k,n])=>`<option value="${esc(k)}"${k===yf?' selected':''}>${esc(n)}</option>`).join('');
+ const vals=ms.map(m=>sum(of(m).filter(e=>!yf||(yf==='*'?!C(e.c).f:e.c===yf)))),lim=!yf?budget:yf==='*'?0:C(yf).b||0,top=Math.max(...vals),mx=Math.max(top,top?lim:0);
+ $('yplot').innerHTML=vals.map((v,i)=>{const h=mx?v/mx*100:0;return`<button type="button" data-m="${ms[i]}" aria-pressed="${ym===ms[i]}" aria-label="${mon(ms[i])}, ${inr(v)}"${ms[i]>now?' disabled':''}>${v?`<em style="bottom:${h}%">${short(v)}</em>`:''}<i style="height:${h}%"></i></button>`}).join('')+(top&&lim?`<div class="avg" style="bottom:${lim/mx*100}%"></div>`:'');
+ $('yxs').innerHTML=ms.map(m=>`<span>${mon(m,'short').slice(0,3)}</span>`).join('');
+ const i=ms.indexOf(ym),line=top&&lim?` The dashed line is your ${inr(lim)} limit.`:'';
+ if(i<0)$('yread').textContent=top?'Tap a month to see its details.'+line:'Each month you log gets a bar here.';
+ else{const pm=shift(ym,-1),pv=sum(of(pm).filter(e=>!yf||(yf==='*'?!C(e.c).f:e.c===yf))),d=vals[i]-pv;$('yread').textContent=`${mon(ym)}: ${inr(vals[i])}`+(pv?d?`, ${Math.round(Math.abs(d)/pv*100)}% ${d>0?'more':'less'} than ${mon(pm)}${ym===now?' (month still running)':''}.`:`, same as ${mon(pm)}.`:'.')+line}
+ $('yopen').hidden=i<0;$('yopen').textContent=i<0?'':'Open '+mon(ym);
+ const src=(i<0?ms:[ym]).flatMap(of),S=sum(src),by={};src.forEach(e=>by[e.c]=(by[e.c]||0)+Math.round(e.a*100));const l=Object.entries(by).map(([k,v])=>[k,v/100]).sort((a,b)=>b[1]-a[1]);
+ $('ych').textContent='Where it went in '+(i<0?Y:mon(ym));
+ $('ycat').innerHTML=l.map(([k,v])=>`<div class="b"><span>${esc(cn(k))}</span><span><i style="width:${v/l[0][1]*100}%"></i></span><em>${whole(v)} <span class="soft">${Math.round(v/S*100)}%</span></em></div>`).join('')||'<p class="soft">Nothing logged here yet.</p>';
+ const tr=(n,s,g)=>`<tr><th>${n}</th><td>${whole(s)}</td><td>${g?whole(g):'–'}</td><td>${g?neg(g-s):'–'}</td></tr>`;
+ $('yt').tBodies[0].innerHTML=ms.map((m,j)=>tot[j]||got[j]?tr(mon(m,'short'),tot[j],got[j]):'').join('')||'<tr><td colspan="4" style="text-align:start">Months appear here once you log something.</td></tr>';
+ $('yt').tFoot.innerHTML=T||G?tr('Total',T,G):'';
+}
 function render(){
+ document.body.classList.toggle('yr',view==='y');$('v-m').setAttribute('aria-pressed',view==='m');$('v-y').setAttribute('aria-pressed',view==='y');
+ if(view==='y')return year();
+ $('f2l').textContent='Average a day';
  const all=of(cur),t=today(),now=t.slice(0,7),isNow=cur===now,n=len(cur),past=isNow?+t.slice(8):n,total=sum(all);
  $('month').textContent=fmt(cur,{month:'long',year:'numeric'});$('next').disabled=cur>=now;
  $('total').textContent=inr(total);
@@ -221,7 +262,12 @@ $('cancel').onclick=()=>{setForm(null);say('')};
 $('del').onclick=async()=>{const o=edit,m=o.d.slice(0,7);setForm(null);say('');try{await put(m,o.id,null,o.k);toast('Entry deleted',()=>put(m,o.id,strip(o),o.k))}catch(e){fail(e)}};
 $('undo').onclick=()=>{const f=undoFn;$('toast').hidden=true;f?.()?.catch(fail)};
 const go=m=>{cur=m;sel=cat='';render()};
-$('prev').onclick=()=>go(shift(cur,-1));$('next').onclick=()=>go(shift(cur,1));
+const step=k=>{ym='';const m=shift(cur,view==='y'?12*k:k),n=today().slice(0,7);go(m>n?n:m)};
+$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);
+$('v-m').onclick=()=>{view='m';render()};$('v-y').onclick=()=>{view='y';ym='';render()};
+$('yf').onchange=()=>{yf=$('yf').value;render()};
+$('yplot').onclick=e=>{const b=e.target.closest('button');if(b){ym=ym===b.dataset.m?'':b.dataset.m;const m=b.dataset.m;render();$('yplot').querySelector(`[data-m="${m}"]`).focus({preventScroll:true})}};
+$('yopen').onclick=()=>{view='m';go(ym);scrollTo(0,0)};
 $('fixed').onchange=()=>{try{localStorage.fixed=$('fixed').checked?1:0}catch{}render()};
 $('plot').onclick=e=>{const b=e.target.closest('button');if(b){sel=sel===b.dataset.d?'':b.dataset.d;render();$('plot').querySelector('[tabindex="0"]')?.focus({preventScroll:true})}};
 $('plot').onpointerover=e=>{const b=e.target.closest('button');if(b&&e.pointerType==='mouse')readout(b.dataset.d)};$('plot').onpointerleave=()=>readout();
@@ -261,8 +307,8 @@ $('file').onchange=async()=>{const file=$('file').files[0];$('file').value='';if
   let c='';if(k==='e'){const nm=un(x[ix('category')]).slice(0,24)||'Other';let o=nc.find(z=>z.n.toLowerCase()===nm.toLowerCase());if(!o)nc.push(o={k:'c'+rid(),n:nm});c=o.k}
   const v={a,c,n:un(x[ix('note')]).slice(0,80),p:un(x[ix('paid by')])||'UPI',d,t:Date.now()+n,x:0},g=sg(k,v);if(have[g]){have[g]--;continue}((out[m]??={})[k]??={})[rid()+n]=v;n++}
  try{if(nc.length>cats.length)await pref({cats:nc});for(const m in out)for(const k in out[m])await many(m,k,out[m][k]);toast((n?n+' entries restored':'Everything in that file is already here')+(bad?`, ${bad} rows skipped`:''),null)}catch(e){fail(e)}};
-const keep=()=>({k:kind(),r:$('rep').checked,qk:$('qk').checked,a:$('amount').value,n:$('note').value,c:document.querySelector('input[name=cat]:checked')?.value,w:radio('when'),d:$('date').value,p:$('pay').value,edit,cur,sel,cat,q:$('q').value,b:$('bform').hidden?null:$('bval').value});
-function start(s){if(s?.cur){edit=s.edit;cur=s.cur;sel=s.sel;cat=s.cat;$('amount').value=s.a;$('note').value=s.n;chips(s.c);if(s.k==='i')$('k-i').checked=true;$('rep').checked=!!s.r;$('qk').checked=!!s.qk;document.querySelector(`input[name=when][value=${s.w}]`).checked=true;$('date').value=s.d;$('pay').value=s.p;$('q').value=s.q;if(s.b!=null){$('bform').hidden=false;$('bval').value=s.b}ui()}render()}
+const keep=()=>({view,ym,yf,k:kind(),r:$('rep').checked,qk:$('qk').checked,a:$('amount').value,n:$('note').value,c:document.querySelector('input[name=cat]:checked')?.value,w:radio('when'),d:$('date').value,p:$('pay').value,edit,cur,sel,cat,q:$('q').value,b:$('bform').hidden?null:$('bval').value});
+function start(s){if(s?.cur){view=s.view||'m';ym=s.ym||'';yf=s.yf||'';edit=s.edit;cur=s.cur;sel=s.sel;cat=s.cat;$('amount').value=s.a;$('note').value=s.n;chips(s.c);if(s.k==='i')$('k-i').checked=true;$('rep').checked=!!s.r;$('qk').checked=!!s.qk;document.querySelector(`input[name=when][value=${s.w}]`).checked=true;$('date').value=s.d;$('pay').value=s.p;$('q').value=s.q;if(s.b!=null){$('bform').hidden=false;$('bval').value=s.b}ui()}render()}
 const hot=window.claude?.hot;hot?.snapshot?.(keep);chips();render();setup();ui();if(hot?.ready)hot.ready(start);else start(hot?.data);
 let seen=today();document.addEventListener('visibilitychange',()=>{if(!document.hidden&&today()!==seen){if(cur===seen.slice(0,7))cur=today().slice(0,7);seen=today();render();repeats()}});
 (async()=>{
